@@ -156,8 +156,13 @@ class TranscribePipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             video = Path(tmp) / "talk.mp4"
             video.write_bytes(b"")
-            argv = ["transcribe", str(video), "--diarize"]
-            with patch.object(sys, "argv", argv), patch.dict(sys.modules, {"faster_whisper": whisper}), \
+            argv = ["transcribe", str(video), "--diarize", "--cpu"]
+            # Only this one module is swapped: patch.dict(sys.modules) would also drop anything
+            # imported meanwhile (numpy), which can't then be imported again in this process.
+            saved = sys.modules.get("faster_whisper")
+            sys.modules["faster_whisper"] = whisper
+            self.addCleanup(lambda: sys.modules.pop("faster_whisper") if saved is None else sys.modules.__setitem__("faster_whisper", saved))
+            with patch.object(sys, "argv", argv), \
                     patch.dict(transcribe_tool.os.environ, {}, clear=True), \
                     patch.object(transcribe_tool, "load_repo_dotenv", lambda: None), \
                     patch.object(transcribe_tool, "require_ffmpeg", return_value="ffmpeg"), \
