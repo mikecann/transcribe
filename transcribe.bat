@@ -38,10 +38,11 @@ if defined USE_PYTHON_DIARIZE (
 
 echo Extracting audio from video...
 set "TEMP_AUDIO=%TEMP%\transcribe_%RANDOM%_%RANDOM%.wav"
-"%EXEDIR%ffmpeg.exe" -i "!VIDEO_FILE!" -vn -acodec pcm_s16le -ar 16000 -ac 1 -y "!TEMP_AUDIO!" 2>nul
+"%EXEDIR%ffmpeg.exe" -nostdin -i "!VIDEO_FILE!" -vn -acodec pcm_s16le -ar 16000 -ac 1 -y "!TEMP_AUDIO!" 2>nul
 
 if errorlevel 1 (
     echo Error: Failed to extract audio from video
+    del "!TEMP_AUDIO!" 2>nul
     exit /b 1
 )
 
@@ -80,9 +81,11 @@ if errorlevel 1 (
 del "!TEMP_AUDIO!" 2>nul
 
 set "FINAL_OUTPUT=%~dpn1.srt"
+rem Only a successful move counts: an older .srt from a previous run must not
+rem be reported as this run's transcript.
+set "OUTPUT_FILE="
 for %%f in ("!TEMP_OUTPUT_DIR!\*.srt") do (
-    move /y "%%f" "!FINAL_OUTPUT!" >nul 2>&1
-    set "OUTPUT_FILE=!FINAL_OUTPUT!"
+    move /y "%%f" "!FINAL_OUTPUT!" >nul 2>&1 && set "OUTPUT_FILE=!FINAL_OUTPUT!"
 )
 rmdir /s /q "!TEMP_OUTPUT_DIR!" 2>nul
 if exist "!OUTPUT_FILE!" (
@@ -95,5 +98,6 @@ if exist "!OUTPUT_FILE!" (
     echo ========================================
     echo Transcription saved to: !OUTPUT_FILE!
 ) else (
-    echo Warning: Could not find output file. Transcription may have failed.
+    echo Error: Could not find output file. Transcription may have failed.
+    exit /b 1
 )

@@ -50,6 +50,19 @@ class TranscribeBatArgumentOrderTests(unittest.TestCase):
                     f"--output_format must be the last flag on the line: {line}",
                 )
 
+    def test_missing_output_is_a_failure_not_an_old_transcript(self):
+        lines = BAT.splitlines()
+        self.assertTrue(
+            any(line.strip() == 'set "OUTPUT_FILE="' for line in lines),
+            "OUTPUT_FILE must be cleared before the move loop, or an old .srt counts as this run's",
+        )
+        self.assertTrue(
+            any("move /y" in line and "&& set \"OUTPUT_FILE=" in line for line in lines),
+            "OUTPUT_FILE must only be set when the move succeeded",
+        )
+        missing = BAT.index("Could not find output file")
+        self.assertIn("exit /b 1", BAT[missing:missing + 120])
+
 
 if __name__ == "__main__":
     unittest.main()
