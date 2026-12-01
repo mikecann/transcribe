@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -184,12 +185,25 @@ def load_wav_for_pyannote(wav_path: Path):
 def diarize_audio(
     *,
     wav_path: Path,
-    hf_token: str | None,
-    model_name: str,
+    pipeline,
     num_speakers: int | None,
     min_speakers: int | None,
     max_speakers: int | None,
 ) -> list[SpeakerTurn]:
+    kwargs: dict[str, int] = {}
+    if num_speakers is not None:
+        kwargs["num_speakers"] = num_speakers
+    if min_speakers is not None:
+        kwargs["min_speakers"] = min_speakers
+    if max_speakers is not None:
+        kwargs["max_speakers"] = max_speakers
+
+    return speaker_turns_from_pyannote_output(pipeline(load_wav_for_pyannote(wav_path), **kwargs))
+
+
+def load_diarization_pipeline(*, hf_token: str | None, model_name: str):
+    # Called before transcription, so a missing token, package or model access
+    # fails in seconds rather than after the whole Whisper pass.
     token = resolve_huggingface_token(hf_token)
     if not token:
         die(
@@ -220,15 +234,7 @@ def diarize_audio(
             "Then retry Transcribe with Speakers.\n"
             f"\nOriginal error: {exc}\n",
         )
-    kwargs: dict[str, int] = {}
-    if num_speakers is not None:
-        kwargs["num_speakers"] = num_speakers
-    if min_speakers is not None:
-        kwargs["min_speakers"] = min_speakers
-    if max_speakers is not None:
-        kwargs["max_speakers"] = max_speakers
-
-    return speaker_turns_from_pyannote_output(pipeline(load_wav_for_pyannote(wav_path), **kwargs))
+    return pipeline
 
 
 def write_srt(path: Path, segments) -> None:
@@ -284,9 +290,10 @@ def has_audio_stream(*, ffmpeg: str, video: Path) -> bool:
         str(video),
     ]
     try:
-        out = subprocess.check_output(cmd, stderr=subprocess.DEVNULL, text=True)
-    except subprocess.CalledProcessError:
-        return False
+        out = subprocess.check_output(cmd, stderr=subprocess.PIPE, text=True)
+    except subprocess.CalledProcessError as exc:
+        # Unreadable, not missing audio: say why rather than suggesting a narration track.
+        die(f"ffprobe could not read: {video}\n{(exc.stderr or '').strip()}\n")
     types = {line.strip() for line in out.splitlines() if line.strip()}
     return "audio" in types
 
@@ -301,6 +308,9 @@ def extract_wav(*, ffmpeg: str, video: Path, wav: Path) -> None:
 
     cmd = [
         ffmpeg,
+        # Otherwise ffmpeg reads the caller's stdin as keys: in a `while read` loop
+        # it eats the list, and a "q" ends the WAV early with exit 0.
+        "-nostdin",
         "-hide_banner",
         "-loglevel",
         "error",
@@ -382,7 +392,7 @@ def main() -> None:
         die("Use --num-speakers or --min-speakers/--max-speakers, not both.")
 
     video = Path(args.video_file).expanduser().resolve()
-    if not video.exists():
+    if not video.is_file():
         die(f"Error: File not found: {video}")
 
     try:
@@ -399,6 +409,17 @@ def main() -> None:
     model_name = (args.model or "small").strip()
 
     out_srt = video.with_suffix(".srt")
+
+    pipeline = None
+    if args.diarize:
+        print(f"Loading speaker diarization (model: {args.diarization_model})...")
+        pipeline = load_diarization_pipeline(hf_token=args.hf_token, model_name=args.diarization_model)
+
+    # An agent's timeout or a closed terminal sends SIGTERM/SIGHUP, which would
+    # skip the finally below and leave the temporary WAV behind.
+    for name in ("SIGTERM", "SIGHUP"):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), lambda signum, _frame: sys.exit(128 + signum))
 
     with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
         wav_path = Path(tmp.name)
@@ -420,8 +441,7 @@ def main() -> None:
             print(f"Running speaker diarization (model: {args.diarization_model})...")
             speaker_turns = diarize_audio(
                 wav_path=wav_path,
-                hf_token=args.hf_token,
-                model_name=args.diarization_model,
+                pipeline=pipeline,
                 num_speakers=args.num_speakers,
                 min_speakers=args.min_speakers,
                 max_speakers=args.max_speakers,

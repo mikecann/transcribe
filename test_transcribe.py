@@ -150,5 +150,78 @@ class TranscribeSpeakerTests(unittest.TestCase):
         self.assertEqual(tuple(audio["waveform"].shape), (1, 160))
 
 
+class TranscribePipelineTests(unittest.TestCase):
+    def test_diarize_checks_its_token_before_the_slow_transcription(self):
+        whisper = SimpleNamespace(WhisperModel=lambda *a, **k: self.fail("transcribed before checking the token"))
+        with tempfile.TemporaryDirectory() as tmp:
+            video = Path(tmp) / "talk.mp4"
+            video.write_bytes(b"")
+            argv = ["transcribe", str(video), "--diarize"]
+            with patch.object(sys, "argv", argv), patch.dict(sys.modules, {"faster_whisper": whisper}), \
+                    patch.dict(transcribe_tool.os.environ, {}, clear=True), \
+                    patch.object(transcribe_tool, "load_repo_dotenv", lambda: None), \
+                    patch.object(transcribe_tool, "require_ffmpeg", return_value="ffmpeg"), \
+                    patch.object(transcribe_tool, "extract_wav", lambda **k: None):
+                with self.assertRaises(SystemExit) as raised:
+                    transcribe_tool.main()
+        self.assertNotEqual(raised.exception.code, 0)
+
+    def test_ffmpeg_never_reads_the_callers_stdin(self):
+        with patch.object(transcribe_tool, "has_audio_stream", return_value=True), \
+                patch.object(transcribe_tool.subprocess, "run") as run:
+            transcribe_tool.extract_wav(ffmpeg="ffmpeg", video=Path("in.mp4"), wav=Path("out.wav"))
+        cmd = run.call_args.args[0]
+        self.assertTrue("-nostdin" in cmd or run.call_args.kwargs.get("stdin") == transcribe_tool.subprocess.DEVNULL)
+
+    def test_unreadable_file_is_not_reported_as_missing_audio(self):
+        error = transcribe_tool.subprocess.CalledProcessError(1, ["ffprobe"], output="", stderr="in.mp4: Permission denied")
+        with patch.object(transcribe_tool.shutil, "which", return_value="/usr/bin/ffprobe"), \
+                patch.object(transcribe_tool.subprocess, "check_output", side_effect=error), \
+                patch.object(transcribe_tool, "die", side_effect=SystemExit) as die:
+            with self.assertRaises(SystemExit):
+                transcribe_tool.extract_wav(ffmpeg="ffmpeg", video=Path("in.mp4"), wav=Path("out.wav"))
+        message = die.call_args.args[0]
+        self.assertNotIn("No audio stream", message)
+        self.assertIn("Permission denied", message)
+
+    def test_sigterm_still_removes_the_temporary_wav(self):
+        import os, signal, subprocess, textwrap, time
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            stub = root / "stub"
+            stub.mkdir()
+            (stub / "faster_whisper.py").write_text(textwrap.dedent("""
+                import time
+                class WhisperModel:
+                    def __init__(self, *a, **k):
+                        open(__import__('os').environ['READY'], 'w').close()
+                        time.sleep(60)
+            """))
+            video = root / "talk.mp4"
+            video.write_bytes(b"")
+            temp = root / "temp"
+            temp.mkdir()
+            env = dict(os.environ, PYTHONPATH=str(stub), TMPDIR=str(temp), READY=str(root / "ready"))
+            driver = root / "driver.py"
+            driver.write_text(textwrap.dedent(f"""
+                import importlib.util, sys
+                spec = importlib.util.spec_from_file_location("t", {str(SCRIPT)!r})
+                t = importlib.util.module_from_spec(spec); sys.modules["t"] = t; spec.loader.exec_module(t)
+                t.require_ffmpeg = lambda: "ffmpeg"
+                t.extract_wav = lambda **k: None
+                sys.argv = ["transcribe", {str(video)!r}, "--cpu"]
+                t.main()
+            """))
+            proc = subprocess.Popen([sys.executable, str(driver)], env=env,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            deadline = time.time() + 20
+            while not (root / "ready").exists() and time.time() < deadline:
+                time.sleep(0.05)
+            self.assertTrue(list(temp.glob("*.wav")), "the run never created its temporary WAV")
+            proc.send_signal(signal.SIGTERM)
+            proc.wait(timeout=20)
+            self.assertEqual(list(temp.glob("*.wav")), [])
+
+
 if __name__ == "__main__":
     unittest.main()

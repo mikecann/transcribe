@@ -54,7 +54,7 @@ bash install.sh
 
 The installer links `transcribe` into `~/.local/bin` and prints a PATH setting if needed. You can also choose a destination with `bash install.sh /path/to/bin`.
 
-If your Python installation blocks `pip install --user`, use a virtual environment instead, and keep it activated when running the launcher:
+If your Python installation blocks `pip install --user`, use a virtual environment in the clone instead. The macOS launcher uses the clone's `.venv` when it exists, so it works without activating it:
 
 ```bash
 python3 -m venv .venv
