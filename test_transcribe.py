@@ -184,6 +184,7 @@ class TranscribePipelineTests(unittest.TestCase):
         self.assertNotIn("No audio stream", message)
         self.assertIn("Permission denied", message)
 
+    @unittest.skipIf(sys.platform == "win32", "SIGTERM is TerminateProcess on Windows, which runs no finally")
     def test_sigterm_still_removes_the_temporary_wav(self):
         import os, signal, subprocess, textwrap, time
         with tempfile.TemporaryDirectory() as tmp:

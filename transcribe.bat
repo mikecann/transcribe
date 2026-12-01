@@ -38,7 +38,7 @@ if defined USE_PYTHON_DIARIZE (
 
 echo Extracting audio from video...
 set "TEMP_AUDIO=%TEMP%\transcribe_%RANDOM%_%RANDOM%.wav"
-"%EXEDIR%ffmpeg.exe" -i "!VIDEO_FILE!" -vn -acodec pcm_s16le -ar 16000 -ac 1 -y "!TEMP_AUDIO!" 2>nul
+"%EXEDIR%ffmpeg.exe" -nostdin -i "!VIDEO_FILE!" -vn -acodec pcm_s16le -ar 16000 -ac 1 -y "!TEMP_AUDIO!" 2>nul
 
 if errorlevel 1 (
     echo Error: Failed to extract audio from video
