@@ -22,7 +22,7 @@ jobs:
       - run: python -m compileall -q transcribe.py test_transcribe.py test_install.py
       - name: Check shell scripts and launcher
         run: |
-          bash -n install.sh deps.sh transcribe
+          for f in install.sh deps.sh transcribe; do bash -n "$f"; done
           ./transcribe --help
 
   powershell:

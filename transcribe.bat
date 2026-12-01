@@ -6,6 +6,8 @@ if "%~1"=="" (
     echo Example: transcribe c:/videos/video.mp4
     echo          transcribe c:/videos/video.mp4 --cpu
     echo          transcribe c:/videos/video.mp4 --diarize --min-speakers 2
+    echo With --diarize it runs transcribe.py, which also takes --model, --num-speakers,
+    echo --min-speakers, --max-speakers, --hf-token and --diarization-model (python transcribe.py --help)
     exit /b 1
 )
 

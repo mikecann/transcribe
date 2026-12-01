@@ -14,9 +14,9 @@ Windows · macOS · Linux
 
 This one takes a video, pulls the audio out with ffmpeg and runs it through Whisper, then drops an .srt file next to the original. I mostly use it from the right-click menu in Explorer so I don't have to think about it.
 
-It runs on the GPU with CUDA if it can and falls back to the CPU if that fails. There's also a speaker mode that labels lines as SPEAKER_00, SPEAKER_01 and so on, it doesn't know who anyone actually is though.
+It runs on the GPU with CUDA if it can. There's also a speaker mode that labels lines as SPEAKER_00, SPEAKER_01 and so on, it doesn't know who anyone actually is though.
 
-On Windows the regular command uses faster-whisper-xxl, with a CPU retry if CUDA fails. On macOS and Linux it uses the Python faster-whisper package, with CPU inference unless CUDA is available. Speaker mode uses Python on all platforms.
+On Windows the regular command uses faster-whisper-xxl, with a CPU retry if CUDA fails. On macOS and Linux it uses the Python faster-whisper package. That runs on CUDA only when PyTorch is installed and sees a CUDA GPU (`deps.sh` doesn't install PyTorch unless you add `--with-diarize`); otherwise it uses the CPU. Speaker mode uses Python on all platforms.
 
 ## Get it
 
@@ -178,7 +178,7 @@ In an activated virtual environment, install the test dependencies and run:
 ```bash
 python -m pip install numpy torch
 python -m unittest discover -v
-bash -n install.sh deps.sh transcribe
+for f in install.sh deps.sh transcribe; do bash -n "$f"; done
 ./transcribe --help
 ```
 
